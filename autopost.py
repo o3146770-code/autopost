@@ -44,13 +44,21 @@ DRY_RUN = os.environ.get("DRY_RUN") == "1"  # 1 bo'lsa kanalga yubormaydi
 ADMIN = os.environ.get("ADMIN_CHAT_ID", "").strip()  # tasdiqlash uchun sizning ID
 WAIT_MIN = float(os.environ.get("APPROVE_WAIT_MIN", "1") or 1)  # javob kutish (daqiqa)
 MAX_REDO = int(os.environ.get("MAX_REDO", "5") or 5)
+ENABLE_AUDIO = os.environ.get("ENABLE_AUDIO", "0") == "1"  # ovozli xabar (hozir o'chiq)
+MODE = (os.environ.get("MODE", "") or "claude").strip()  # claude | poll | auction
+STATE_FILE = os.path.join(BASE, "state.json")
 
-with open(os.path.join(BASE, "style.md"), encoding="utf-8") as f:
-    STYLE = f.read()
+
+def read_file(name):
+    with open(os.path.join(BASE, name), encoding="utf-8") as f:
+        return f.read()
+
+
+STYLE = read_file("style.md")
 
 
 # ---------------- Yordamchi funksiyalar ----------------
-def llm(prompt, system="", retries=3):
+def llm(prompt, system="", retries=3, search=False):
     """Matn modeli. Gemini kaliti bo'lsa Gemini, bo'lmasa kalitsiz Pollinations."""
     for i in range(retries):
         try:
@@ -58,6 +66,8 @@ def llm(prompt, system="", retries=3):
                 body = {"contents": [{"parts": [{"text": prompt}]}]}
                 if system:
                     body["systemInstruction"] = {"parts": [{"text": system}]}
+                if search:
+                    body["tools"] = [{"google_search": {}}]
                 for model in GEMINI_MODELS:
                     url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                            f"{model}:generateContent?key={GEMINI_KEY}")
@@ -65,9 +75,15 @@ def llm(prompt, system="", retries=3):
                     if r.status_code == 404:
                         print(f"  Gemini modeli topilmadi: {model}, keyingisini sinayman")
                         continue
+                    if r.status_code != 200 and search:
+                        print(f"  Google qidiruvi ishlamadi ({r.status_code}), qidiruvsiz davom etaman")
+                        search = False
+                        body.pop("tools", None)
+                        r = requests.post(url, json=body, timeout=120)
                     if r.status_code != 200:
                         raise RuntimeError(f"Gemini {r.status_code}: {r.text[:300]}")
-                    return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    parts = r.json()["candidates"][0]["content"]["parts"]
+                    return "".join(p.get("text", "") for p in parts).strip()
                 raise RuntimeError("Birorta Gemini modeli ishlamadi")
             r = requests.post(
                 "https://text.pollinations.ai/openai",
@@ -84,9 +100,10 @@ def llm(prompt, system="", retries=3):
     raise RuntimeError("Matn modeli javob bermadi")
 
 
-def llm_json(prompt, system=""):
+def llm_json(prompt, system="", search=False):
     for _ in range(3):
-        text = llm(prompt + "\n\nFaqat toza JSON qaytar, boshqa hech narsa yozma.", system)
+        text = llm(prompt + "\n\nFaqat toza JSON qaytar, boshqa hech narsa yozma.", system,
+                   search=search)
         m = re.search(r"\{.*\}", text, re.S)
         if m:
             try:
@@ -179,14 +196,16 @@ Quyidagi USLUB va FORMAT talablariga qat'iy amal qilib Telegram post yoz:
 JSON:
 {{"post": "tayyor post matni",
   "audio_text": "post asosida ovoz bilan o'qish uchun matn: emoji, heshteg, havolasiz, tabiiy gapiriladigan tilda",
-  "image_prompt": "post uchun rasm tavsifi INGLIZ tilida, matnsiz, 1-2 jumla"}}""",
-        system="Sen tajribali o'zbek tilidagi Telegram kanal muallifisan. Faqat to'g'ri, tekshirilgan ma'lumot yozasan.")
+  "image_prompt": "post uchun rasm tavsifi INGLIZ tilida, matnsiz, 1-2 jumla. Haqiqiy odamlarning yuzini tasvirlama: odam haqida bo'lsa, ramziy sahna chiz (stadion, to'p, forma, kubok va h.k.)"}}""",
+        system="Sen tajribali o'zbek tilidagi Telegram kanal muallifisan. Faqat to'g'ri, tekshirilgan ma'lumot yozasan.",
+        search=(MODE == "auction"))
     return data
 
 
 # ---------------- 3-agent: rasm ----------------
-IMAGE_STYLE = os.environ.get(
-    "IMAGE_STYLE",
+IMAGE_STYLE = os.environ.get("IMAGE_STYLE") or (
+    "cinematic realistic photo, dramatic lighting, high detail, no text, no letters, no faces of real people"
+    if MODE == "auction" else
     "modern minimalist flat illustration, warm orange and beige palette, clean, no text, no letters")
 
 
@@ -213,6 +232,8 @@ def agent3_image(image_prompt):
 
 # ---------------- 4-agent: audio ----------------
 def agent4_audio(text):
+    if not ENABLE_AUDIO:
+        return None
     print("4-agent: audio yaratayapman...")
     try:
         import edge_tts
@@ -262,8 +283,8 @@ POST:
 USLUB TALABLARI:
 {STYLE}
 
-Tekshir: imlo va grammatika (o'zbek lotin), faktlar to'g'riligi (Claude/Anthropic haqida
-noto'g'ri yoki to'qilgan ma'lumot yo'qmi), foydaliligi, uslubga mosligi.
+Tekshir: imlo va grammatika (o'zbek lotin), faktlar to'g'riligi (noto'g'ri yoki to'qilgan
+ma'lumot, raqam, sana yo'qmi), foydaliligi, uslubga mosligi.
 "issues" ga FAQAT tuzatilishi shart bo'lgan jiddiy kamchiliklarni yoz, maqtov yoki
 "mos" degan izohlarni yozma. Belgilar sonini sanama, uni dastur o'zi tekshiradi.
 JSON: {{"score": 1-10, "issues": ["jiddiy kamchiliklar"]}}""",
@@ -371,6 +392,89 @@ def wait_decision(msg_id, offset, minutes):
                 return cq["data"]
 
 
+# ---------------- Auksion (so'rovnoma) ----------------
+POLL_QUERIES = os.environ.get(
+    "POLL_QUERIES",
+    "new supercar;BMW M;football transfer;Champions League;Messi;Ronaldo;"
+    "AI news;smartphone launch;space discovery;amazing science facts").split(";")
+
+
+def load_state():
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=2)
+
+
+def run_poll(history):
+    """12:00 — kanalga 5 ta mavzudan iborat so'rovnoma qo'yadi."""
+    print("Auksion: 5 ta mavzu tanlayapman...")
+    news = []
+    for q in random.sample(POLL_QUERIES, min(6, len(POLL_QUERIES))):
+        try:
+            news += fetch_news(q.strip(), n=5)
+        except Exception as e:
+            print(f"  RSS xato ({q}): {e}")
+    headlines = "\n".join(f"- {n['title']}" for n in news) or "(yangilik topilmadi)"
+    past = "\n".join(f"- {h['topic']}" for h in history[-60:]) or "(hali yo'q)"
+    data = llm_json(f"""Telegram kanal uchun kunlik "auksion" so'rovnomasiga 5 ta mavzu tanla.
+Obunachilar ovoz beradi, g'olib mavzu bo'yicha post yoziladi.
+
+Sohalar: mashinalar, futbol va sport, texnologiya va AI, qiziqarli faktlar va boshqa
+qiziqarli mavzular. 5 ta mavzu HAR XIL sohadan bo'lsin.
+Masalan: "Lionel Messi", "BMW M4 CSL G82" kabi aniq va jozibali mavzular.
+
+So'nggi yangiliklar (ilhom uchun):
+{headlines}
+
+Oldin bo'lgan mavzular (TAKRORLAMA):
+{past}
+
+Har bir mavzu nomi o'zbekcha (lotin), boshida bitta mos emoji, 60 belgidan qisqa.
+JSON: {{"topics": [{{"title": "🏎 BMW M4 CSL G82", "angle": "post nimani yoritadi"}}, ...5 ta]}}""",
+        system="Sen kanal muharririsan va auditoriyani qiziqtiradigan mavzularni yaxshi bilasan.")
+    topics = [t for t in data["topics"] if t.get("title")][:5]
+    if len(topics) < 2:
+        raise SystemExit("Mavzular yetarli emas")
+    for t in topics:
+        t["title"] = fix_cyrillic(t["title"])[:100]
+        print(f"  - {t['title']}")
+    if DRY_RUN:
+        return
+    res = tg("sendPoll", {
+        "chat_id": CHANNEL,
+        "question": "🗳 Bugungi auksion! Qaysi mavzuda post chiqsin?\nNatija 00:00 da — g'olib mavzu e'lon qilinadi 🏆",
+        "options": json.dumps([{"text": t["title"]} for t in topics], ensure_ascii=False),
+        "is_anonymous": "true",
+    })
+    save_state({"poll_message_id": res["result"]["message_id"], "topics": topics,
+                "date": datetime.date.today().isoformat()})
+    print("  So'rovnoma kanalga qo'yildi ✅")
+
+
+def close_poll():
+    """00:00 — so'rovnomani yopadi va g'olib mavzuni qaytaradi."""
+    state = load_state()
+    if not state.get("poll_message_id"):
+        raise SystemExit("Ochiq so'rovnoma topilmadi (state.json bo'sh).")
+    print("Auksion: so'rovnomani yopayapman...")
+    poll = tg("stopPoll", {"chat_id": CHANNEL,
+                           "message_id": state["poll_message_id"]})["result"]
+    votes = [o["voter_count"] for o in poll["options"]]
+    print("  Ovozlar:", votes)
+    best = max(votes)
+    winner_i = random.choice([i for i, v in enumerate(votes) if v == best])
+    topic = state["topics"][winner_i]
+    save_state({})
+    print(f"  G'olib: {topic['title']} ({best} ovoz)")
+    return {"topic": topic["title"], "angle": topic.get("angle", "")}, best
+
+
 # ---------------- Asosiy jarayon ----------------
 def build(topic):
     draft = agent2_write(topic)
@@ -380,26 +484,22 @@ def build(topic):
     return draft, passed, image, audio
 
 
-def main():
-    if not DRY_RUN and (not TOKEN or not CHANNEL):
-        raise SystemExit("TELEGRAM_BOT_TOKEN va CHANNEL_ID berilmagan")
-    print("Matn modeli:", "Gemini ✅" if GEMINI_KEY else "Pollinations (GEMINI_API_KEY topilmadi!)")
-    print("Tasdiqlash:", f"bor, {WAIT_MIN:g} daqiqa kutiladi" if ADMIN else "yo'q (ADMIN_CHAT_ID berilmagan)")
+def produce_and_publish(topic, header=""):
+    """Post tayyorlaydi, admin tasdig'iga yuboradi va kanalga chiqaradi. True = chiqdi."""
     strict = os.environ.get("STRICT_QC", "1") == "1"
-    history = load_history()
-    topic = agent1_topic(history)
     redo = 0
     while True:
         draft, passed, image, audio = build(topic)
+        post = header + draft["post"]
 
         if not ADMIN or DRY_RUN:  # tasdiqlashsiz rejim
             if not passed and strict:
                 raise SystemExit("Post sifat nazoratidan o'tmadi, chiqarilmadi.")
-            agent6_publish(draft["post"], image, audio)
-            break
+            agent6_publish(post, image, audio)
+            return True
 
         offset = updates_offset()
-        agent6_publish(draft["post"], image, audio, chat=ADMIN)
+        agent6_publish(post, image, audio, chat=ADMIN)
         if passed or not strict:
             note = f"👆 Post tayyor. {WAIT_MIN:g} daqiqadan keyin kanalga avtomatik joylanadi."
         else:
@@ -414,19 +514,44 @@ def main():
         if decision == "redo":
             if redo >= MAX_REDO:
                 set_status(msg_id, f"⛔ {MAX_REDO} martadan ko'p qayta qilib bo'lmaydi. Post bekor qilindi.")
-                return
+                return False
             redo += 1
             set_status(msg_id, "🔄 Qayta tayyorlanmoqda...")
             continue
         if decision == "now" or (decision == "timeout" and (passed or not strict)):
-            agent6_publish(draft["post"], image, audio)
+            agent6_publish(post, image, audio)
             set_status(msg_id, "✅ Kanalga joylandi")
-            break
+            return True
         set_status(msg_id, "⛔ Javob bo'lmadi va post sifat nazoratidan o'tmagani uchun joylanmadi.")
+        return False
+
+
+def main():
+    global STYLE
+    if not DRY_RUN and (not TOKEN or not CHANNEL):
+        raise SystemExit("TELEGRAM_BOT_TOKEN va CHANNEL_ID berilmagan")
+    print("Rejim:", MODE)
+    print("Matn modeli:", "Gemini ✅" if GEMINI_KEY else "Pollinations (GEMINI_API_KEY topilmadi!)")
+    print("Tasdiqlash:", f"bor, {WAIT_MIN:g} daqiqa kutiladi" if ADMIN else "yo'q (ADMIN_CHAT_ID berilmagan)")
+    history = load_history()
+
+    if MODE == "poll":
+        run_poll(history)
         return
 
-    history.append({"date": datetime.date.today().isoformat(), "topic": topic["topic"]})
-    save_history(history)
+    if MODE == "auction":
+        STYLE = read_file("style_auksion.md")
+        topic, votes = close_poll()
+        header = f"🏆 **Bugungi auksion g'olibi** — {votes} ta ovoz\n\n"
+        published = produce_and_publish(topic, header)
+    else:
+        topic = agent1_topic(history)
+        published = produce_and_publish(topic)
+
+    if published:
+        history.append({"date": datetime.date.today().isoformat(),
+                        "topic": topic["topic"], "kind": MODE})
+        save_history(history)
 
 
 if __name__ == "__main__":

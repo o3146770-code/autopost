@@ -2,15 +2,24 @@ name: Avtopost
 
 on:
   schedule:
-    - cron: "55 3 * * *"    # 08:55 Toshkent: tayyorlaydi, ~09:00 da joylaydi
-    - cron: "55 12 * * *"   # 17:55 Toshkent: tayyorlaydi, ~18:00 da joylaydi
+    - cron: "55 3 * * *"    # 08:55 Toshkent: Claude maslahati (~09:00)
+    - cron: "0 7 * * *"     # 12:00 Toshkent: auksion so'rovnomasi
+    - cron: "55 12 * * *"   # 17:55 Toshkent: Claude maslahati (~18:00)
+    - cron: "0 19 * * *"    # 00:00 Toshkent: auksion yopiladi, g'olib post
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Nima qilinsin?"
+        type: choice
+        options: [claude, poll, auction]
+        default: claude
 
 permissions:
   contents: write
 
 concurrency:
   group: avtopost
+  cancel-in-progress: false
 
 jobs:
   post:
@@ -22,17 +31,22 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - name: Post tayyorlash va chiqarish
+      - name: Ishga tushirish
         run: python autopost.py
         env:
+          MODE: ${{ github.event.schedule == '0 7 * * *' && 'poll' || github.event.schedule == '0 19 * * *' && 'auction' || inputs.mode || 'claude' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
           APPROVE_WAIT_MIN: "1"
-      - name: Mavzular tarixini saqlash
+          ENABLE_AUDIO: "0"
+      - name: Tarix va holatni saqlash
+        if: always()
         run: |
           git config user.name "autopost-bot"
           git config user.email "actions@github.com"
-          git add history.json
-          git diff --cached --quiet || (git commit -m "post tarixi" && git push)
+          git add history.json state.json
+          git diff --cached --quiet && exit 0
+          git commit -m "tarix va holat"
+          git pull --rebase && git push
