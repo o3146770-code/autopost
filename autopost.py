@@ -38,7 +38,8 @@ SEARCH_QUERIES = os.environ.get(
 ).split(";")
 TTS_VOICE = os.environ.get("TTS_VOICE", "uz-UZ-MadinaNeural")  # yoki uz-UZ-SardorNeural
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL", ""), "gemini-2.5-flash",
+                              "gemini-flash-latest", "gemini-2.0-flash"] if m]
 DRY_RUN = os.environ.get("DRY_RUN") == "1"  # 1 bo'lsa kanalga yubormaydi
 
 with open(os.path.join(BASE, "style.md"), encoding="utf-8") as f:
@@ -51,14 +52,20 @@ def llm(prompt, system="", retries=3):
     for i in range(retries):
         try:
             if GEMINI_KEY:
-                url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
-                       f"{GEMINI_MODEL}:generateContent?key={GEMINI_KEY}")
                 body = {"contents": [{"parts": [{"text": prompt}]}]}
                 if system:
                     body["systemInstruction"] = {"parts": [{"text": system}]}
-                r = requests.post(url, json=body, timeout=120)
-                r.raise_for_status()
-                return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                for model in GEMINI_MODELS:
+                    url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
+                           f"{model}:generateContent?key={GEMINI_KEY}")
+                    r = requests.post(url, json=body, timeout=120)
+                    if r.status_code == 404:
+                        print(f"  Gemini modeli topilmadi: {model}, keyingisini sinayman")
+                        continue
+                    if r.status_code != 200:
+                        raise RuntimeError(f"Gemini {r.status_code}: {r.text[:300]}")
+                    return r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+                raise RuntimeError("Birorta Gemini modeli ishlamadi")
             r = requests.post(
                 "https://text.pollinations.ai/openai",
                 json={"model": "openai", "messages": [
@@ -105,6 +112,15 @@ def to_telegram_html(text):
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t, flags=re.S)
     t = re.sub(r"__(.+?)__", r"<i>\1</i>", t, flags=re.S)
     return t
+
+
+CYR2LAT = str.maketrans("аеосрхуткмнвАЕОСРХУТКМНВ", "aeosrxutkmnvAEOSRXUTKMNV")
+
+
+def fix_cyrillic(text):
+    """Lotin so'z ichiga adashib tushgan kirill harflarini lotinga almashtiradi."""
+    return re.sub(r"\w+", lambda m: m.group(0).translate(CYR2LAT)
+                  if re.search(r"[a-zA-Z]", m.group(0)) else m.group(0), text)
 
 
 def plain(text):
@@ -212,7 +228,7 @@ def agent4_audio(text):
 
 
 # ---------------- 5-agent: sifat nazorati ----------------
-MAX_LEN = int(os.environ.get("MAX_LEN", "1000"))  # rasm ostiga sig'ishi uchun (limit 1024)
+MAX_LEN = int(os.environ.get("MAX_LEN", "1024"))  # rasm ostiga sig'ishi uchun (limit 1024)
 
 
 def rule_check(post):
@@ -220,7 +236,7 @@ def rule_check(post):
     n = len(plain(post))
     if n > MAX_LEN:
         issues.append(f"Post juda uzun: {n} belgi, ko'pi bilan {MAX_LEN} bo'lsin.")
-    if n < 250:
+    if n < 300:
         issues.append(f"Post juda qisqa: {n} belgi.")
     if re.search(r"[а-яА-Я]", post):
         issues.append("Kirill harflari bor, faqat lotin yozuvida yoz.")
@@ -232,6 +248,7 @@ def rule_check(post):
 def agent5_qc(topic, draft):
     print("5-agent: sifat nazorati...")
     for attempt in range(3):
+        draft["post"] = fix_cyrillic(draft["post"])
         issues = rule_check(draft["post"])
         review = llm_json(f"""Quyidagi Telegram postni muharrir sifatida tekshir.
 Mavzu: {topic['topic']}
@@ -244,10 +261,14 @@ USLUB TALABLARI:
 
 Tekshir: imlo va grammatika (o'zbek lotin), faktlar to'g'riligi (Claude/Anthropic haqida
 noto'g'ri yoki to'qilgan ma'lumot yo'qmi), foydaliligi, uslubga mosligi.
-JSON: {{"ok": true/false, "score": 1-10, "issues": ["kamchiliklar ro'yxati"]}}""",
-            system="Sen qattiqqo'l, lekin adolatli muharrirsan.")
-        issues += review.get("issues", []) if not review.get("ok") or review.get("score", 0) < 7 else []
-        print(f"  Urinish {attempt + 1}: ball {review.get('score')}, kamchiliklar: {len(issues)}")
+"issues" ga FAQAT tuzatilishi shart bo'lgan jiddiy kamchiliklarni yoz, maqtov yoki
+"mos" degan izohlarni yozma. Belgilar sonini sanama, uni dastur o'zi tekshiradi.
+JSON: {{"score": 1-10, "issues": ["jiddiy kamchiliklar"]}}""",
+            system="Sen adolatli muharrirsan. Kichik uslubiy didga oid narsalarni kamchilik deb hisoblama.")
+        score = int(review.get("score", 0) or 0)
+        if score < 7:
+            issues += review.get("issues", [])
+        print(f"  Urinish {attempt + 1}: ball {score}, kamchiliklar: {len(issues)}")
         for i in issues:
             print(f"    - {i}")
         if not issues:
@@ -308,6 +329,7 @@ def agent6_publish(post, image, audio):
 def main():
     if not DRY_RUN and (not TOKEN or not CHANNEL):
         raise SystemExit("TELEGRAM_BOT_TOKEN va CHANNEL_ID berilmagan")
+    print("Matn modeli:", "Gemini ✅" if GEMINI_KEY else "Pollinations (GEMINI_API_KEY topilmadi!)")
     history = load_history()
     topic = agent1_topic(history)
     draft = agent2_write(topic)

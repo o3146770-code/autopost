@@ -9,7 +9,7 @@ Oxirida: 1 gaplik xulosa yoki "Sinab ko'ring!" kabi chaqiriq.
 Eng oxirgi qator: #Claude #maslahat #AI
 
 QOIDALAR:
-- Umumiy uzunlik 600–950 belgi.
+- Umumiy uzunlik 600–900 belgi (qat'iy: 1000 dan oshmasin).
 - Faqat **qalin** formatlash ishlatiladi, boshqa markdown yo'q.
 - Emoji me'yorida: 4-7 ta.
 - To'qilgan funksiya, narx yoki raqam yozma. Ishonching komil bo'lmasa — yozma.
