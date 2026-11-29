@@ -1,0 +1,38 @@
+name: Avtopost
+
+on:
+  schedule:
+    - cron: "55 3 * * *"    # 08:55 Toshkent: tayyorlaydi, ~09:00 da joylaydi
+    - cron: "55 12 * * *"   # 17:55 Toshkent: tayyorlaydi, ~18:00 da joylaydi
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: avtopost
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Post tayyorlash va chiqarish
+        run: python autopost.py
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ADMIN_CHAT_ID: ${{ secrets.ADMIN_CHAT_ID }}
+          APPROVE_WAIT_MIN: "1"
+      - name: Mavzular tarixini saqlash
+        run: |
+          git config user.name "autopost-bot"
+          git config user.email "actions@github.com"
+          git add history.json
+          git diff --cached --quiet || (git commit -m "post tarixi" && git push)

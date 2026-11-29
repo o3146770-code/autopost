@@ -41,6 +41,9 @@ GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL", ""), "gemini-2.5-flash",
                               "gemini-flash-latest", "gemini-2.0-flash"] if m]
 DRY_RUN = os.environ.get("DRY_RUN") == "1"  # 1 bo'lsa kanalga yubormaydi
+ADMIN = os.environ.get("ADMIN_CHAT_ID", "").strip()  # tasdiqlash uchun sizning ID
+WAIT_MIN = float(os.environ.get("APPROVE_WAIT_MIN", "1") or 1)  # javob kutish (daqiqa)
+MAX_REDO = int(os.environ.get("MAX_REDO", "5") or 5)
 
 with open(os.path.join(BASE, "style.md"), encoding="utf-8") as f:
     STYLE = f.read()
@@ -301,12 +304,13 @@ def send_text_with_fallback(method, data, files, text_key, raw_text):
         return tg(method, {**data, text_key: plain(raw_text)}, files)
 
 
-def agent6_publish(post, image, audio):
-    print("6-agent: kanalga chiqarayapman...")
+def agent6_publish(post, image, audio, chat=None):
+    chat = chat or CHANNEL
+    print(f"6-agent: yuborayapman -> {chat}")
     if DRY_RUN:
         print("  DRY_RUN: yuborilmadi.\n" + post)
         return
-    base = {"chat_id": CHANNEL}
+    base = {"chat_id": chat}
     if image and len(plain(post)) <= 1024:
         with open(image, "rb") as f:
             send_text_with_fallback("sendPhoto", base, {"photo": f}, "caption", post)
@@ -322,23 +326,105 @@ def agent6_publish(post, image, audio):
                 tg("sendVoice", base, {"voice": f})
             else:
                 tg("sendAudio", {**base, "title": RUBRIC}, {"audio": f})
-    print("  Chiqarildi ✅")
+    print("  Yuborildi ✅")
+
+
+# ---------------- Admin tasdiqlashi ----------------
+def keyboard():
+    return json.dumps({"inline_keyboard": [[
+        {"text": "🔄 Qayta qilish", "callback_data": "redo"},
+        {"text": "🚀 Hozir joylash", "callback_data": "now"}]]})
+
+
+def updates_offset():
+    res = tg("getUpdates", {"offset": -1, "timeout": 0})["result"]
+    return res[-1]["update_id"] + 1 if res else 0
+
+
+def set_status(msg_id, text):
+    try:
+        tg("editMessageText", {"chat_id": ADMIN, "message_id": msg_id, "text": text})
+    except Exception as e:
+        print(f"  Holatni yangilab bo'lmadi: {e}")
+
+
+def wait_decision(msg_id, offset, minutes):
+    """Admin tugma bosishini kutadi. 'now', 'redo' yoki 'timeout' qaytaradi."""
+    deadline = time.time() + minutes * 60
+    while True:
+        left = int(deadline - time.time())
+        if left <= 0:
+            return "timeout"
+        res = tg("getUpdates", {"offset": offset, "timeout": min(left, 25),
+                                "allowed_updates": json.dumps(["callback_query"])})["result"]
+        for u in res:
+            offset = u["update_id"] + 1
+            cq = u.get("callback_query")
+            if not cq:
+                continue
+            fresh = (str(cq["from"]["id"]) == ADMIN
+                     and cq.get("message", {}).get("message_id") == msg_id)
+            tg("answerCallbackQuery", {"callback_query_id": cq["id"],
+                                       "text": "Qabul qilindi" if fresh else "Bu post eskirgan"})
+            if fresh and cq.get("data") in ("now", "redo"):
+                tg("getUpdates", {"offset": offset, "timeout": 0})  # bosilganini tasdiqlash
+                return cq["data"]
 
 
 # ---------------- Asosiy jarayon ----------------
+def build(topic):
+    draft = agent2_write(topic)
+    image = agent3_image(draft["image_prompt"])
+    draft, passed = agent5_qc(topic, draft)
+    audio = agent4_audio(draft["audio_text"])
+    return draft, passed, image, audio
+
+
 def main():
     if not DRY_RUN and (not TOKEN or not CHANNEL):
         raise SystemExit("TELEGRAM_BOT_TOKEN va CHANNEL_ID berilmagan")
     print("Matn modeli:", "Gemini ✅" if GEMINI_KEY else "Pollinations (GEMINI_API_KEY topilmadi!)")
+    print("Tasdiqlash:", f"bor, {WAIT_MIN:g} daqiqa kutiladi" if ADMIN else "yo'q (ADMIN_CHAT_ID berilmagan)")
+    strict = os.environ.get("STRICT_QC", "1") == "1"
     history = load_history()
     topic = agent1_topic(history)
-    draft = agent2_write(topic)
-    image = agent3_image(draft["image_prompt"])
-    draft, passed = agent5_qc(topic, draft)
-    if not passed and os.environ.get("STRICT_QC", "1") == "1":
-        raise SystemExit("Post sifat nazoratidan o'tmadi, chiqarilmadi.")
-    audio = agent4_audio(draft["audio_text"])
-    agent6_publish(draft["post"], image, audio)
+    redo = 0
+    while True:
+        draft, passed, image, audio = build(topic)
+
+        if not ADMIN or DRY_RUN:  # tasdiqlashsiz rejim
+            if not passed and strict:
+                raise SystemExit("Post sifat nazoratidan o'tmadi, chiqarilmadi.")
+            agent6_publish(draft["post"], image, audio)
+            break
+
+        offset = updates_offset()
+        agent6_publish(draft["post"], image, audio, chat=ADMIN)
+        if passed or not strict:
+            note = f"👆 Post tayyor. {WAIT_MIN:g} daqiqadan keyin kanalga avtomatik joylanadi."
+        else:
+            note = ("⚠️ Post sifat nazoratidan to'liq o'tmadi, shuning uchun avtomatik joylanmaydi.\n"
+                    "Baribir chiqarish uchun «Hozir joylash» ni bosing.")
+        msg_id = tg("sendMessage", {"chat_id": ADMIN, "text": note,
+                                    "reply_markup": keyboard()})["result"]["message_id"]
+        print("  Admin javobini kutayapman...")
+        decision = wait_decision(msg_id, offset, WAIT_MIN)
+        print(f"  Javob: {decision}")
+
+        if decision == "redo":
+            if redo >= MAX_REDO:
+                set_status(msg_id, f"⛔ {MAX_REDO} martadan ko'p qayta qilib bo'lmaydi. Post bekor qilindi.")
+                return
+            redo += 1
+            set_status(msg_id, "🔄 Qayta tayyorlanmoqda...")
+            continue
+        if decision == "now" or (decision == "timeout" and (passed or not strict)):
+            agent6_publish(draft["post"], image, audio)
+            set_status(msg_id, "✅ Kanalga joylandi")
+            break
+        set_status(msg_id, "⛔ Javob bo'lmadi va post sifat nazoratidan o'tmagani uchun joylanmadi.")
+        return
+
     history.append({"date": datetime.date.today().isoformat(), "topic": topic["topic"]})
     save_history(history)
 
