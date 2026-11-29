@@ -248,6 +248,8 @@ JSON: {{"ok": true/false, "score": 1-10, "issues": ["kamchiliklar ro'yxati"]}}""
             system="Sen qattiqqo'l, lekin adolatli muharrirsan.")
         issues += review.get("issues", []) if not review.get("ok") or review.get("score", 0) < 7 else []
         print(f"  Urinish {attempt + 1}: ball {review.get('score')}, kamchiliklar: {len(issues)}")
+        for i in issues:
+            print(f"    - {i}")
         if not issues:
             return draft, True
         if attempt < 2:
