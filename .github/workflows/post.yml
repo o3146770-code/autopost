@@ -1,6 +1,10 @@
 name: Avtopost
 
 on:
+  schedule:
+    - cron: "17 * * * *"    # har soatda post
+    - cron: "7 7 * * *"     # 12:07 Toshkent: auksion
+    - cron: "7 19 * * *"    # 00:07 Toshkent: auksion
   workflow_dispatch:
     inputs:
       mode:
@@ -30,7 +34,7 @@ jobs:
       - name: Ishga tushirish
         run: python autopost.py
         env:
-          MODE: ${{ inputs.mode || 'hourly' }}
+          MODE: ${{ (github.event.schedule == '7 7 * * *' || github.event.schedule == '7 19 * * *') && 'cycle' || inputs.mode || 'hourly' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
