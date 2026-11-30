@@ -39,13 +39,14 @@ SEARCH_QUERIES = os.environ.get(
 TTS_VOICE = os.environ.get("TTS_VOICE", "uz-UZ-MadinaNeural")  # yoki uz-UZ-SardorNeural
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL", ""), "gemini-2.5-flash",
-                              "gemini-flash-latest", "gemini-2.0-flash"] if m]
+                              "gemini-flash-latest", "gemini-2.5-flash-lite",
+                              "gemini-flash-lite-latest", "gemini-2.0-flash"] if m]
 DRY_RUN = os.environ.get("DRY_RUN") == "1"  # 1 bo'lsa kanalga yubormaydi
 ADMIN = os.environ.get("ADMIN_CHAT_ID", "").strip()  # tasdiqlash uchun sizning ID
 WAIT_MIN = float(os.environ.get("APPROVE_WAIT_MIN", "1") or 1)  # javob kutish (daqiqa)
 MAX_REDO = int(os.environ.get("MAX_REDO", "5") or 5)
 ENABLE_AUDIO = os.environ.get("ENABLE_AUDIO", "0") == "1"  # ovozli xabar (hozir o'chiq)
-MODE = (os.environ.get("MODE", "") or "claude").strip()  # claude | poll | auction
+MODE = (os.environ.get("MODE", "") or "claude").strip()  # claude | hourly | cycle | poll | auction
 STATE_FILE = os.path.join(BASE, "state.json")
 
 
@@ -55,6 +56,16 @@ def read_file(name):
 
 
 STYLE = read_file("style.md")
+STYLE_KIND = "claude"
+
+# Soatlik postlar uchun sohalar (navbat bilan almashadi)
+CATEGORIES = [
+    {"name": "Mashinalar", "queries": ["new supercar", "BMW M", "Porsche", "electric car"]},
+    {"name": "Futbol va sport", "queries": ["football transfer", "Champions League", "Messi Ronaldo"]},
+    {"name": "Texnologiya va AI", "queries": ["AI news", "smartphone launch", "new gadget"]},
+    {"name": "Qiziqarli faktlar", "queries": ["amazing science facts", "space discovery", "history facts"]},
+    {"name": "Claude maslahatlar", "claude": True},
+]
 
 
 # ---------------- Yordamchi funksiyalar ----------------
@@ -72,8 +83,9 @@ def llm(prompt, system="", retries=3, search=False):
                     url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                            f"{model}:generateContent?key={GEMINI_KEY}")
                     r = requests.post(url, json=body, timeout=120)
-                    if r.status_code == 404:
-                        print(f"  Gemini modeli topilmadi: {model}, keyingisini sinayman")
+                    if r.status_code in (404, 429):
+                        why = "topilmadi" if r.status_code == 404 else "limiti tugagan"
+                        print(f"  Gemini {model} {why}, keyingi modelni sinayman")
                         continue
                     if r.status_code != 200 and search:
                         print(f"  Google qidiruvi ishlamadi ({r.status_code}), qidiruvsiz davom etaman")
@@ -123,7 +135,7 @@ def load_history():
 
 def save_history(history):
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(history[-200:], f, ensure_ascii=False, indent=2)
+        json.dump(history[-600:], f, ensure_ascii=False, indent=2)
 
 
 def to_telegram_html(text):
@@ -183,6 +195,30 @@ JSON: {{"topic": "mavzu o'zbekcha", "angle": "qaysi jihatdan yoritish", "headlin
     return data
 
 
+def agent1_category_topic(history, category):
+    print(f"1-agent: '{category['name']}' bo'yicha mavzu izlayapman...")
+    news = []
+    for q in category["queries"]:
+        try:
+            news += fetch_news(q, n=6)
+        except Exception as e:
+            print(f"  RSS xato ({q}): {e}")
+    headlines = "\n".join(f"- {n['title']}" for n in news[:25]) or "(yangilik topilmadi)"
+    past = "\n".join(f"- {h['topic']}" for h in history[-80:]) or "(hali yo'q)"
+    data = llm_json(f"""Telegram kanal uchun "{category['name']}" sohasida BITTA qiziqarli post mavzusini tanla.
+
+So'nggi yangiliklar (ilhom uchun):
+{headlines}
+
+Oldin yozilgan mavzular (TAKRORLAMA):
+{past}
+
+Mavzu aniq va jozibali bo'lsin (masalan: "BMW M4 CSL G82", "Lionel Messi rekordlari").
+JSON: {{"topic": "mavzu o'zbekcha", "angle": "post nimani yoritadi"}}""")
+    print(f"  Mavzu: {data['topic']}")
+    return data
+
+
 # ---------------- 2-agent: post yozish ----------------
 def agent2_write(topic, feedback=""):
     print("2-agent: post yozayapman...")
@@ -198,14 +234,14 @@ JSON:
   "audio_text": "post asosida ovoz bilan o'qish uchun matn: emoji, heshteg, havolasiz, tabiiy gapiriladigan tilda",
   "image_prompt": "post uchun rasm tavsifi INGLIZ tilida, matnsiz, 1-2 jumla. Haqiqiy odamlarning yuzini tasvirlama: odam haqida bo'lsa, ramziy sahna chiz (stadion, to'p, forma, kubok va h.k.)"}}""",
         system="Sen tajribali o'zbek tilidagi Telegram kanal muallifisan. Faqat to'g'ri, tekshirilgan ma'lumot yozasan.",
-        search=(MODE == "auction"))
+        search=(STYLE_KIND == "general"))
     return data
 
 
 # ---------------- 3-agent: rasm ----------------
 IMAGE_STYLE = os.environ.get("IMAGE_STYLE") or (
     "cinematic realistic photo, dramatic lighting, high detail, no text, no letters, no faces of real people"
-    if MODE == "auction" else
+    if MODE in ("auction", "cycle", "hourly") else
     "modern minimalist flat illustration, warm orange and beige palette, clean, no text, no letters")
 
 
@@ -271,7 +307,7 @@ def rule_check(post):
 
 def agent5_qc(topic, draft):
     print("5-agent: sifat nazorati...")
-    for attempt in range(3):
+    for attempt in range(2):
         draft["post"] = fix_cyrillic(draft["post"])
         issues = rule_check(draft["post"])
         review = llm_json(f"""Quyidagi Telegram postni muharrir sifatida tekshir.
@@ -297,7 +333,7 @@ JSON: {{"score": 1-10, "issues": ["jiddiy kamchiliklar"]}}""",
             print(f"    - {i}")
         if not issues:
             return draft, True
-        if attempt < 2:
+        if attempt < 1:
             draft = agent2_write(topic, feedback="\n".join(f"- {i}" for i in issues))
     print("  Sifat nazoratidan to'liq o'tmadi.")
     return draft, False
@@ -448,7 +484,7 @@ JSON: {{"topics": [{{"title": "🏎 BMW M4 CSL G82", "angle": "post nimani yorit
         return
     res = tg("sendPoll", {
         "chat_id": CHANNEL,
-        "question": "🗳 Bugungi auksion! Qaysi mavzuda post chiqsin?\nNatija 00:00 da — g'olib mavzu e'lon qilinadi 🏆",
+        "question": "🗳 Auksion! Qaysi mavzuda post chiqsin?\nNatija 12 soatdan keyin — g'olib mavzu e'lon qilinadi 🏆",
         "options": json.dumps([{"text": t["title"]} for t in topics], ensure_ascii=False),
         "is_anonymous": "true",
     })
@@ -526,8 +562,18 @@ def produce_and_publish(topic, header=""):
         return False
 
 
+def tashkent_now():
+    return datetime.datetime.utcnow() + datetime.timedelta(hours=5)
+
+
+def remember(history, topic, kind):
+    history.append({"date": tashkent_now().strftime("%Y-%m-%d %H:%M"),
+                    "topic": topic["topic"], "kind": kind})
+    save_history(history)
+
+
 def main():
-    global STYLE
+    global STYLE, STYLE_KIND
     if not DRY_RUN and (not TOKEN or not CHANNEL):
         raise SystemExit("TELEGRAM_BOT_TOKEN va CHANNEL_ID berilmagan")
     print("Rejim:", MODE)
@@ -539,19 +585,35 @@ def main():
         run_poll(history)
         return
 
-    if MODE == "auction":
-        STYLE = read_file("style_auksion.md")
-        topic, votes = close_poll()
-        header = f"🏆 **Bugungi auksion g'olibi** — {votes} ta ovoz\n\n"
-        published = produce_and_publish(topic, header)
-    else:
-        topic = agent1_topic(history)
-        published = produce_and_publish(topic)
+    if MODE in ("auction", "cycle"):
+        # 1) ochiq so'rovnomani yopib, g'olib postni chiqarish
+        if load_state().get("poll_message_id"):
+            STYLE, STYLE_KIND = read_file("style_auksion.md"), "general"
+            topic, votes = close_poll()
+            header = f"🏆 **Auksion g'olibi** — {votes} ta ovoz\n\n"
+            if produce_and_publish(topic, header):
+                remember(history, topic, "auction")
+        elif MODE == "auction":
+            raise SystemExit("Ochiq so'rovnoma topilmadi.")
+        # 2) cycle rejimida darhol yangi so'rovnoma ochish
+        if MODE == "cycle":
+            run_poll(history)
+        return
 
-    if published:
-        history.append({"date": datetime.date.today().isoformat(),
-                        "topic": topic["topic"], "kind": MODE})
-        save_history(history)
+    if MODE == "hourly":
+        hour = tashkent_now().hour
+        category = CATEGORIES[hour % len(CATEGORIES)]
+        print(f"Soat {hour}:00 — soha: {category['name']}")
+        if category.get("claude"):
+            topic = agent1_topic(history)
+        else:
+            STYLE, STYLE_KIND = read_file("style_auksion.md"), "general"
+            topic = agent1_category_topic(history, category)
+    else:  # claude
+        topic = agent1_topic(history)
+
+    if produce_and_publish(topic):
+        remember(history, topic, MODE)
 
 
 if __name__ == "__main__":
