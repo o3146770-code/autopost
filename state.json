@@ -1,1 +1,26 @@
-{}
+{
+  "poll_message_id": 13,
+  "topics": [
+    {
+      "title": "⚽ Messi va Inter Miami: MLS kubogi sari",
+      "angle": "Messining pley-offdagi tarixiy maqsadlari va jamoaning imkoniyatlari"
+    },
+    {
+      "title": "🚗 Porsche 911 Dakar: yo‘lsiz yo‘llar qiroli",
+      "angle": "Sportkar qudratini yo‘ltanlamas imkoniyatlari bilan birlashtirgan model"
+    },
+    {
+      "title": "🤖 2027-yil smartfonlari: yangi poyga",
+      "angle": "Ishlab chiqaruvchilarning tez-tez yangi model chiqarish rejasi xaridorga nima beradi?"
+    },
+    {
+      "title": "🌌 Qora tuynuk ichida nimalar bor?",
+      "angle": "Qora tuynuklar haqidagi asosiy ilmiy faktlar va javobsiz savollar"
+    },
+    {
+      "title": "🐀 Kalamushlar haqida 8 ta hayratlanarli fakt",
+      "angle": "Aqlli, ijtimoiy va kutilmagan qobiliyatlarga ega kemiruvchilar haqida"
+    }
+  ],
+  "date": "2026-11-30"
+}
