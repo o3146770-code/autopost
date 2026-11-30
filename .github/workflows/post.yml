@@ -1,18 +1,13 @@
 name: Avtopost
 
 on:
-  schedule:
-    - cron: "55 3 * * *"
-    - cron: "0 7 * * *"
-    - cron: "55 12 * * *"
-    - cron: "0 19 * * *"
   workflow_dispatch:
     inputs:
       mode:
         description: "Nima qilinsin?"
         type: choice
-        options: [claude, poll, auction]
-        default: claude
+        options: [hourly, cycle, claude, poll, auction]
+        default: hourly
 
 permissions:
   contents: write
@@ -24,17 +19,18 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
       - run: pip install -r requirements.txt
       - name: Ishga tushirish
         run: python autopost.py
         env:
-          MODE: ${{ github.event.schedule == '0 7 * * *' && 'poll' || github.event.schedule == '0 19 * * *' && 'auction' || inputs.mode || 'claude' }}
+          MODE: ${{ inputs.mode || 'hourly' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
