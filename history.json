@@ -21,5 +21,10 @@
     "date": "2026-11-30",
     "topic": "Claude Code’da murakkab vazifalarni kichik, tekshiriladigan bosqichlarga ajratish",
     "kind": "claude"
+  },
+  {
+    "date": "2026-11-30",
+    "topic": "Claude Code’da kod yozishni boshlashdan oldin loyiha kontekstini to‘g‘ri berish",
+    "kind": "claude"
   }
 ]
