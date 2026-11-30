@@ -6,5 +6,10 @@
   {
     "date": "2026-11-29",
     "topic": "Claude’ga repozitoriydagi o‘zgarishlarni xavfsiz tekshirtirish"
+  },
+  {
+    "date": "2026-11-30",
+    "topic": "Claude Code’da rutin pull requestlarni xavfsiz avtomatik tasdiqlash",
+    "kind": "claude"
   }
 ]
