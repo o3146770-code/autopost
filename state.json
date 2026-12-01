@@ -1,1 +1,26 @@
-{}
+{
+  "poll_message_id": 19,
+  "topics": [
+    {
+      "title": "🏎 Marc Márquez va uning oxirgi BMW sovrini",
+      "angle": "Afsonaviy poygachi qo'lga kiritgan so'nggi maxsus BMW M2 mukofoti va uning karyerasi."
+    },
+    {
+      "title": "⚽️ Lionel Messi va qizil kartochka mojarosi",
+      "angle": "Inter Miamining pley-offdagi shok mag'lubiyati va Messining raqibga to'p otgani atrofidagi qizg'in muhokamalar."
+    },
+    {
+      "title": "🤖 AI olamidagi xavf: Yoshua Bengio ogohlantirishi",
+      "angle": "Sun'iy intellekt kashshoflarining global xavfsizlik va insoniyat kelajagi haqidagi so'nggi xavotirlari."
+    },
+    {
+      "title": "🧠 Nega qahva odamni uyg'otadi?",
+      "angle": "Kofeinning miya faoliyatiga ta'siri va nima uchun ba'zida u teshigi natija berishi haqida qiziqarli fakt."
+    },
+    {
+      "title": "🚀 Gordon Murray'ning sirli yangi superkari",
+      "angle": "Dizayn afsonasining yangi siri va McLaren bilan yuzaga kelgan kutilmagan sud jarayoni tafsilotlari."
+    }
+  ],
+  "date": "2026-12-01"
+}
