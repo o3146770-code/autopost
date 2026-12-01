@@ -38,9 +38,30 @@ SEARCH_QUERIES = os.environ.get(
 ).split(";")
 TTS_VOICE = os.environ.get("TTS_VOICE", "uz-UZ-MadinaNeural")  # yoki uz-UZ-SardorNeural
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL", ""), "gemini-2.5-flash",
-                              "gemini-flash-latest", "gemini-2.5-flash-lite",
-                              "gemini-flash-lite-latest", "gemini-2.0-flash"] if m]
+GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL", ""), "gemini-flash-latest",
+                              "gemini-flash-lite-latest", "gemini-2.5-flash",
+                              "gemini-2.5-flash-lite"] if m]
+_DISCOVERED = []
+
+
+def gemini_models():
+    """Mavjud Gemini 'flash' modellarini Google'dan so'rab, ro'yxatga qo'shadi."""
+    if not _DISCOVERED:
+        found = []
+        try:
+            r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
+                             params={"key": GEMINI_KEY, "pageSize": 200}, timeout=30)
+            for m in r.json().get("models", []):
+                name = m.get("name", "").replace("models/", "")
+                if ("flash" in name and "generateContent" in m.get("supportedGenerationMethods", [])
+                        and not any(x in name for x in ("image", "tts", "audio", "live", "exp", "preview"))):
+                    found.append(name)
+        except Exception as e:
+            print(f"  Modellar ro'yxatini olib bo'lmadi: {e}")
+        found.sort(reverse=True)  # yangiroq versiyalar oldinda
+        _DISCOVERED.extend(dict.fromkeys(GEMINI_MODELS + found))
+        print("  Gemini modellari:", ", ".join(_DISCOVERED[:6]))
+    return _DISCOVERED
 DRY_RUN = os.environ.get("DRY_RUN") == "1"  # 1 bo'lsa kanalga yubormaydi
 ADMIN = os.environ.get("ADMIN_CHAT_ID", "").strip()  # tasdiqlash uchun sizning ID
 WAIT_MIN = float(os.environ.get("APPROVE_WAIT_MIN", "1") or 1)  # javob kutish (daqiqa)
@@ -79,13 +100,15 @@ def llm(prompt, system="", retries=3, search=False):
                     body["systemInstruction"] = {"parts": [{"text": system}]}
                 if search:
                     body["tools"] = [{"google_search": {}}]
-                for model in GEMINI_MODELS:
+                last_err = ""
+                for model in gemini_models():
                     url = (f"https://generativelanguage.googleapis.com/v1beta/models/"
                            f"{model}:generateContent?key={GEMINI_KEY}")
                     r = requests.post(url, json=body, timeout=120)
-                    if r.status_code in (404, 429):
-                        why = "topilmadi" if r.status_code == 404 else "limiti tugagan"
-                        print(f"  Gemini {model} {why}, keyingi modelni sinayman")
+                    if r.status_code in (404, 429, 500, 503):
+                        why = {404: "topilmadi", 429: "limiti tugagan"}.get(r.status_code, "band")
+                        print(f"  Gemini {model} {why} ({r.status_code}), keyingi modelni sinayman")
+                        last_err = f"{model}: {r.status_code}"
                         continue
                     if r.status_code != 200 and search:
                         print(f"  Google qidiruvi ishlamadi ({r.status_code}), qidiruvsiz davom etaman")
@@ -96,7 +119,7 @@ def llm(prompt, system="", retries=3, search=False):
                         raise RuntimeError(f"Gemini {r.status_code}: {r.text[:300]}")
                     parts = r.json()["candidates"][0]["content"]["parts"]
                     return "".join(p.get("text", "") for p in parts).strip()
-                raise RuntimeError("Birorta Gemini modeli ishlamadi")
+                raise RuntimeError(f"Birorta Gemini modeli ishlamadi ({last_err})")
             r = requests.post(
                 "https://text.pollinations.ai/openai",
                 json={"model": "openai", "messages": [
@@ -563,7 +586,7 @@ def produce_and_publish(topic, header=""):
 
 
 def tashkent_now():
-    return datetime.datetime.utcnow() + datetime.timedelta(hours=5)
+    return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(hours=5)
 
 
 def remember(history, topic, kind):
