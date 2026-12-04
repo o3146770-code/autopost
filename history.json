@@ -46,5 +46,10 @@
     "date": "2026-12-03 19:34",
     "topic": "Tokenlarni tejash va Claude ish unumdorligini oshirish sirlari",
     "kind": "hourly"
+  },
+  {
+    "date": "2026-12-04 05:00",
+    "topic": "Prompt yozishda mukammallikdan voz kechish va natijaga e'tibor qaratish",
+    "kind": "hourly"
   }
 ]
