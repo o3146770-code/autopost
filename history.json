@@ -56,5 +56,10 @@
     "date": "2026-12-04 09:39",
     "topic": "Claude’dan texnik intervyularga tayyorlanishda interaktiv sinovchi (mock interviewer) sifatida foydalanish",
     "kind": "hourly"
+  },
+  {
+    "date": "2026-12-04 19:38",
+    "topic": "Claude yordamida kvant-xavfsiz shifrlash va murakkab matematik tahlillarni amalga oshirish",
+    "kind": "hourly"
   }
 ]
