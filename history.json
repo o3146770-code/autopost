@@ -51,5 +51,10 @@
     "date": "2026-12-04 05:00",
     "topic": "Prompt yozishda mukammallikdan voz kechish va natijaga e'tibor qaratish",
     "kind": "hourly"
+  },
+  {
+    "date": "2026-12-04 09:39",
+    "topic": "Claude’dan texnik intervyularga tayyorlanishda interaktiv sinovchi (mock interviewer) sifatida foydalanish",
+    "kind": "hourly"
   }
 ]
