@@ -1,1 +1,26 @@
-{}
+{
+  "poll_message_id": 40,
+  "topics": [
+    {
+      "title": "🏎 Yangi avlod BMW M3",
+      "angle": "BMW kompaniyasi 1 millioninchi M modelini nishonlab, yangi M3 haqida ilk ma'lumotlarni e'lon qilgani tahlili"
+    },
+    {
+      "title": "⚽️ Krishtianu Ronaldu va uning vorisi",
+      "angle": "Krishtianu Ronaldu va uning 14 yoshli o'g'lining 'Al Nassr' asosiy tarkibidagi ilk birgalikdagi mashg'uloti tafsilotlari"
+    },
+    {
+      "title": "🔭 Qorong‘u materiya va kutilmagan kashfiyot",
+      "angle": "Koinot teleskopi qorong'u materiyani qidirish jarayonida duch kelgan noodatiy hodisa va uning fanga ta'siri"
+    },
+    {
+      "title": "🐋 Kitlarga o‘rnatilgan maxfiy kameralar",
+      "angle": "Olimlar Avstraliyada 10 ta kitga kamera o'rnatib, suv ostida inson ko'zi ilg'amagan qanday sirlarni topgani haqida"
+    },
+    {
+      "title": "🏛 Iskandar Zulqarnaynning sirli maqbarasi",
+      "angle": "Misrda buyuk sarkardaning dafn etilgan joyi topilgani haqidagi shov-shuvli da'vo va olimlar o'rtasidagi bahslar"
+    }
+  ],
+  "date": "2026-12-06"
+}
