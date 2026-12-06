@@ -76,5 +76,10 @@
     "date": "2026-12-05 14:10",
     "topic": "Claude yordamida texnika va qurilmalardagi g‘alati tovushlar sababini diagnostika qilish",
     "kind": "hourly"
+  },
+  {
+    "date": "2026-12-06 05:01",
+    "topic": "Claude xotirasini (Memory) to‘g‘ri sozlash: har safar o‘zingiz haqingizda qayta tushuntirishdan qutulish usuli",
+    "kind": "hourly"
   }
 ]
