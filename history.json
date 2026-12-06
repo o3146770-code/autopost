@@ -86,5 +86,10 @@
     "date": "2026-12-06 09:13",
     "topic": "Claude’da maxfiylikni to‘g‘ri sozlash: ma’lumotlaringiz sun’iy intellektni o‘qitishga ketmasligini ta’minlash usullari",
     "kind": "hourly"
+  },
+  {
+    "date": "2026-12-06 14:11",
+    "topic": "Oddiy xatlar yozishdan voz keching: Claude uchun 7 ta kundalik prompt",
+    "kind": "hourly"
   }
 ]
