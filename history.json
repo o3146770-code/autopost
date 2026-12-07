@@ -96,5 +96,10 @@
     "date": "2026-12-07 05:02",
     "topic": "Claude yordamida ishda ruhiy charchoq (burnout)ning oldini olish va kunlik refleksiya tizimini yo‘lga qo‘yish",
     "kind": "hourly"
+  },
+  {
+    "date": "2026-12-07 09:38",
+    "topic": "Claude Ship yordamida GitHub pull request'larini avtomatik ko'rib chiqish va to'g'rilash",
+    "kind": "hourly"
   }
 ]
