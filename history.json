@@ -106,5 +106,10 @@
     "date": "2026-12-07 19:36",
     "topic": "Claude va boshqa sun'iy intellekt modellarida maxfiylikni sozlash",
     "kind": "hourly"
+  },
+  {
+    "date": "2026-12-08 09:28",
+    "topic": "Claude yordamida audio yozuvlar (masalan, mashina dvigateli yoki boshqa texnika tovushlari) asosida diagnostika qilish va muammolarni aniqlash sirlari",
+    "kind": "hourly"
   }
 ]
