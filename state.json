@@ -1,1 +1,26 @@
-{}
+{
+  "poll_message_id": 47,
+  "topics": [
+    {
+      "title": "🏎 Gordon Murray yangi sirli superkari",
+      "angle": "muallifning so'nggi maxfiy avtomobil loyihasi va uning o'ziga xos xususiyatlari"
+    },
+    {
+      "title": "⚽️ Krishtianu Ronaldu va uning o'g'li bir jamoada",
+      "angle": "ota va o'g'irlik futbol dueti hamda ularning tarixiy imkoniyati"
+    },
+    {
+      "title": "🤖 AI laboratoriyalaridagi global xavfli sirlar",
+      "angle": "sun'iy intellektning insoniyat uchun kutilmagan va yashirin tahdidlari"
+    },
+    {
+      "title": "📱 7000 mAh batareyali yangi super-smartfon",
+      "angle": "OnePlus tomonidan taqdim etilgan rekord darajadagi batareya va ekran texnologiyasi"
+    },
+    {
+      "title": "🐋 Okean tubidagi kitlar hayoti va kameralar siri",
+      "angle": "olimlar Avstraliya kitlariga o'rnatgan kameralar ko'rsatgan hayratlanarli kadrlar"
+    }
+  ],
+  "date": "2026-12-08"
+}
